@@ -15,8 +15,9 @@ struct SensorState {
     volatile uint16_t lastCapture = 0;
     volatile uint32_t periodTicks = 0;
     volatile uint32_t lastEdgeMs  = 0;
-    volatile uint32_t count       = 0;
+    volatile int32_t  count       = 0;
     volatile bool     havePrev    = false;
+    volatile int8_t   direction   = 1;   // last commanded direction; default forward
 };
 
 SensorState sensors[NUM_WHEELS];
@@ -59,7 +60,7 @@ extern "C" void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef* htim)
     s.lastCapture = now;
     s.lastEdgeMs  = nowMs;
     s.havePrev    = true;
-    s.count++;
+    s.count += s.direction;
 }
 
 void WheelSensor_Init()
@@ -69,7 +70,12 @@ void WheelSensor_Init()
     }
 }
 
-uint32_t WheelSensor_GetCount(Wheel w)
+void WheelSensor_SetDirection(Wheel w, int8_t dir)
+{
+    sensors[w].direction = dir;
+}
+
+int32_t WheelSensor_GetCount(Wheel w)
 {
     return sensors[w].count;
 }

@@ -26,20 +26,24 @@ volatile int32_t g_dutyPercent = 0;
 volatile int32_t g_mode        = 0;
 static const int32_t NUM_MODES = 6;
 
-volatile uint32_t g_wheelCount[NUM_WHEELS] = {0};
+volatile int32_t g_wheelCount[NUM_WHEELS] = {0};
 volatile float    g_wheelRpm[NUM_WHEELS]   = {0};
 
-static void setMotor(const MotorChannel& m, int32_t duty, uint32_t arr)
+static void setMotor(Wheel w, const MotorChannel& m, int32_t duty, uint32_t arr)
 {
     duty *= m.invert;
     if (duty > 0) {
+        WheelSensor_SetDirection(w, 1);
         HAL_GPIO_WritePin(m.in1Port, m.in1Pin, GPIO_PIN_SET);
         HAL_GPIO_WritePin(m.in2Port, m.in2Pin, GPIO_PIN_RESET);
     } else if (duty < 0) {
+        WheelSensor_SetDirection(w, -1);
         HAL_GPIO_WritePin(m.in1Port, m.in1Pin, GPIO_PIN_RESET);
         HAL_GPIO_WritePin(m.in2Port, m.in2Pin, GPIO_PIN_SET);
         duty = -duty;
     } else {
+        // coast: leave direction as whatever it last was — a freewheeling
+        // wheel keeps spinning the way it was already going, not "direction 0"
         HAL_GPIO_WritePin(m.in1Port, m.in1Pin, GPIO_PIN_RESET);
         HAL_GPIO_WritePin(m.in2Port, m.in2Pin, GPIO_PIN_RESET);
     }
@@ -97,7 +101,7 @@ extern "C" void MotorTestTask(void* /*arg*/)
 
         g_dutyPercent = duty * 100 / (int32_t)arr;
         for (int i = 0; i < NUM_WHEELS; ++i) {
-            setMotor(wheels[i], cmd[i], arr);
+            setMotor((Wheel)i, wheels[i], cmd[i], arr);
         }
 
         for (int i = 0; i < NUM_WHEELS; ++i) {
