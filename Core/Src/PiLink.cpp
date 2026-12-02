@@ -16,6 +16,7 @@ extern UART_HandleTypeDef huart2;  // declared in main.cpp
 QueueHandle_t     PiLink::txQueue_   = nullptr;
 SemaphoreHandle_t PiLink::txDoneSem_ = nullptr;
 uint8_t           PiLink::imuSeq_    = 0;
+uint8_t PiLink::wheelsSeq_ = 0;
 
 void PiLink::init() {
     txQueue_   = xQueueCreate(kTxQueueLen, sizeof(TxItem));
@@ -79,6 +80,39 @@ void PiLink::sendImuFrame(uint32_t timestampMs, float yawUnwrapped,
     // Non-blocking: if the queue is already full (TX falling behind), drop
     // this frame rather than stall ImuTask. The seq gap tells the Pi a
     // frame was lost.
+    xQueueSend(txQueue_, &item, 0);
+}
+
+void PiLink::sendWheelsFrame(uint32_t timestampMs,
+                              int32_t lf, int32_t lr, int32_t rf, int32_t rr)
+{
+    if (txQueue_ == nullptr) return;  // init() not called yet — drop silently
+
+    TxItem  item;
+    uint8_t payload[kWheelsPayloadLen];
+    size_t  p = 0;
+
+    payload[p++] = wheelsSeq_++;  // wraps at 256 on its own, separate from imuSeq_
+
+    std::memcpy(&payload[p], &timestampMs, 4); p += 4;
+    std::memcpy(&payload[p], &lf, 4); p += 4;
+    std::memcpy(&payload[p], &lr, 4); p += 4;
+    std::memcpy(&payload[p], &rf, 4); p += 4;
+    std::memcpy(&payload[p], &rr, 4); p += 4;  // p == 21
+
+    size_t f = 0;
+    item.data[f++] = kSync;
+    item.data[f++] = kMsgWheels;
+    item.data[f++] = static_cast<uint8_t>(kWheelsPayloadLen);
+    std::memcpy(&item.data[f], payload, kWheelsPayloadLen); f += kWheelsPayloadLen;
+
+    uint16_t crc = crc16CcittFalse(&item.data[1], 2 + kWheelsPayloadLen);  // type+len+payload
+    item.data[f++] = crc & 0xFF;
+    item.data[f++] = (crc >> 8) & 0xFF;
+    item.len = f;  // 26
+
+    // Non-blocking: cumulative counts mean a dropped frame costs nothing —
+    // the next frame carries the correct running total.
     xQueueSend(txQueue_, &item, 0);
 }
 

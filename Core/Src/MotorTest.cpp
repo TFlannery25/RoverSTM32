@@ -104,10 +104,12 @@ extern "C" void MotorTestTask(void* /*arg*/)
             setMotor((Wheel)i, wheels[i], cmd[i], arr);
         }
 
-        for (int i = 0; i < NUM_WHEELS; ++i) {
-            g_wheelCount[i] = WheelSensor_GetCount((Wheel)i);
-            g_wheelRpm[i]   = WheelSensor_GetRpm((Wheel)i);
-        }
+        WheelSnapshot snap = WheelSensor_GetSnapshot();
+        	for (int i = 0; i < NUM_WHEELS; ++i) {
+        		g_wheelCount[i] = snap.count[i];
+                g_wheelRpm[i]   = WheelSensor_GetRpm((Wheel)i);
+            }
+            PiLink::sendWheelsFrame(snap.timestampMs, snap.count[LF], snap.count[LR], snap.count[RF], snap.count[RR]);
 
 
 

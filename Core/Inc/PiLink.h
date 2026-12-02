@@ -32,6 +32,11 @@ public:
                               float gxRadS, float gyRadS, float gzRadS,
                               float axMs2, float ayMs2, float azMs2);
 
+    // Call once per loop with a single WheelSensor_GetSnapshot() result's
+    // fields, so the four counts and the timestamp are from the same instant.
+    static void sendWheelsFrame(uint32_t timestampMs,
+                                int32_t lf, int32_t lr, int32_t rf, int32_t rr);
+
     // Call from HAL_UART_TxCpltCallback() in main.cpp's USER CODE BEGIN 4,
     // guarded by `if (huart->Instance == USART2)`.
     static void onTxComplete();
@@ -41,6 +46,10 @@ private:
     static constexpr uint8_t kMsgImu        = 0x01;
     static constexpr size_t  kImuPayloadLen = 33;  // seq+ts+yaw+gyro(3)+accel(3)
     static constexpr size_t  kImuFrameLen   = 3 + kImuPayloadLen + 2;  // 38
+
+    static constexpr uint8_t kMsgWheels        = 0x02;
+    static constexpr size_t  kWheelsPayloadLen = 21;  // seq+ts+4*i32
+    static constexpr size_t  kWheelsFrameLen   = 3 + kWheelsPayloadLen + 2;  // 26
 
     static constexpr size_t kTxQueueLen = 4;   // frames allowed in flight
     static constexpr size_t kMaxFrameLen = 48; // headroom over the 38-byte IMU frame
@@ -56,7 +65,8 @@ private:
 
     static QueueHandle_t     txQueue_;
     static SemaphoreHandle_t txDoneSem_;
-    static uint8_t            imuSeq_;
+    static uint8_t imuSeq_;
+    static uint8_t wheelsSeq_;
 };
 
 #endif /* INC_PILINK_H_ */
