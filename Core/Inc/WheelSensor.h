@@ -9,4 +9,9 @@ void    WheelSensor_SetDirection(Wheel w, int8_t dir);
 float    WheelSensor_GetRpm(Wheel w);
 int32_t WheelSensor_GetCount(Wheel w);
 
+struct WheelSnapshot {
+    int32_t  count[NUM_WHEELS];
+    uint32_t timestampMs;
+};
 
+WheelSnapshot WheelSensor_GetSnapshot();

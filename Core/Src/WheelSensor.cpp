@@ -97,3 +97,15 @@ float WheelSensor_GetRpm(Wheel w)
 
     return (1.0f / periodSec) * 60.0f / SLOTS_PER_REV;
 }
+
+WheelSnapshot WheelSensor_GetSnapshot()
+{
+    WheelSnapshot snap;
+    taskENTER_CRITICAL();
+    for (int i = 0; i < NUM_WHEELS; ++i) {
+        snap.count[i] = sensors[i].count;
+    }
+    snap.timestampMs = HAL_GetTick();
+    taskEXIT_CRITICAL();
+    return snap;
+}
