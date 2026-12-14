@@ -18,11 +18,104 @@ SemaphoreHandle_t PiLink::txDoneSem_ = nullptr;
 uint8_t           PiLink::imuSeq_    = 0;
 uint8_t PiLink::wheelsSeq_ = 0;
 
+QueueHandle_t PiLink::rxByteQueue_ = nullptr;
+uint8_t       PiLink::rxByte_      = 0;
+
+uint8_t  PiLink::driveFlags_ = 0;
+int16_t  PiLink::driveLeft_  = 0;
+int16_t  PiLink::driveRight_ = 0;
+uint8_t  PiLink::driveSeq_   = 0;
+uint32_t PiLink::driveRxMs_  = 0;
+
 void PiLink::init() {
-    txQueue_   = xQueueCreate(kTxQueueLen, sizeof(TxItem));
-    txDoneSem_ = xSemaphoreCreateBinary();
+    txQueue_     = xQueueCreate(kTxQueueLen, sizeof(TxItem));
+    txDoneSem_   = xSemaphoreCreateBinary();
+    rxByteQueue_ = xQueueCreate(kRxByteQueueLen, sizeof(uint8_t));
 
     xTaskCreate(uartTxTask, "UartTxTask", 256, nullptr, tskIDLE_PRIORITY + 1, nullptr);
+    xTaskCreate(uartRxTask, "UartRxTask", 256, nullptr, tskIDLE_PRIORITY + 1, nullptr);
+
+    HAL_UART_Receive_IT(&huart2, &rxByte_, 1);  // first byte armed; re-armed in onRxByte()
+}
+
+void PiLink::onRxByte() {
+    BaseType_t higherPriorityWoken = pdFALSE;
+    xQueueSendFromISR(rxByteQueue_, &rxByte_, &higherPriorityWoken);
+    HAL_UART_Receive_IT(&huart2, &rxByte_, 1);  // re-arm immediately for the next byte
+    portYIELD_FROM_ISR(higherPriorityWoken);
+}
+
+void PiLink::uartRxTask(void*) {
+    uint8_t buf[kRxBufLen];
+    size_t  len = 0;
+
+    for (;;) {
+        uint8_t b;
+        if (xQueueReceive(rxByteQueue_, &b, portMAX_DELAY) != pdTRUE) continue;
+
+        if (len >= kRxBufLen) len = 0;  // shouldn't happen at these sizes/rates
+        buf[len++] = b;
+
+        for (;;) {
+            size_t idx = 0;
+            bool found = false;
+            for (; idx < len; idx++) { if (buf[idx] == kSync) { found = true; break; } }
+            if (!found) { len = 0; break; }
+            if (idx > 0) { std::memmove(buf, buf + idx, len - idx); len -= idx; }
+
+            if (len < 3) break;  // need sync+type+length at least
+
+            uint8_t msgType = buf[1];
+            uint8_t plen    = buf[2];
+            size_t  frameLen = 3 + plen + 2;
+
+            if (frameLen > kRxBufLen) {
+                // a garbled length byte can't be a real frame — drop just the
+                // sync byte and keep scanning
+                std::memmove(buf, buf + 1, len - 1); len -= 1;
+                continue;
+            }
+            if (len < frameLen) break;  // wait for the rest of this frame
+
+            uint16_t crcRx   = buf[3 + plen] | (static_cast<uint16_t>(buf[3 + plen + 1]) << 8);
+            uint16_t crcCalc = crc16CcittFalse(&buf[1], 2 + plen);
+
+            if (crcRx != crcCalc) {
+                // bad frame: drop just the one sync byte, resync from the next
+                std::memmove(buf, buf + 1, len - 1); len -= 1;
+                continue;
+            }
+
+            if (msgType == kMsgDrive && plen == kDrivePayloadLen) {
+                const uint8_t* p = &buf[3];
+                taskENTER_CRITICAL();
+                driveSeq_   = p[0];
+                driveFlags_ = p[1];
+                std::memcpy(&driveLeft_,  p + 2, 2);
+                std::memcpy(&driveRight_, p + 4, 2);
+                driveRxMs_  = HAL_GetTick();
+                taskEXIT_CRITICAL();
+            }
+            // valid CRC but a type/length we don't handle: consumed, ignored
+
+            std::memmove(buf, buf + frameLen, len - frameLen);
+            len -= frameLen;
+        }
+    }
+}
+
+PiLink::DriveCommand PiLink::getDriveCommand() {
+    DriveCommand cmd;
+    taskENTER_CRITICAL();
+    cmd.enabled     = (driveFlags_ & 0x01) != 0;
+    cmd.leftTarget  = driveLeft_;
+    cmd.rightTarget = driveRight_;
+    cmd.seq         = driveSeq_;
+    uint32_t rxMs   = driveRxMs_;
+    taskEXIT_CRITICAL();
+
+    cmd.ageMs = (rxMs == 0) ? UINT32_MAX : (HAL_GetTick() - rxMs);
+    return cmd;
 }
 
 uint16_t PiLink::crc16CcittFalse(const uint8_t* data, size_t len) {

@@ -661,6 +661,13 @@ void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
 		PiLink::onTxComplete();
 	}
 }
+
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
+{
+    if (huart->Instance == USART2) {
+        PiLink::onRxByte();
+    }
+}
 /* USER CODE END 4 */
 
 /* USER CODE BEGIN Header_StartDefaultTask */

@@ -3,6 +3,7 @@
 #include "cmsis_os.h"
 #include <cstdlib>
 #include "WheelSensor.h"
+#include "PiLink.h"
 
 extern ADC_HandleTypeDef hadc1;
 extern TIM_HandleTypeDef htim1;

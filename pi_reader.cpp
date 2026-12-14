@@ -10,8 +10,9 @@
 #include <string>
 #include <vector>
 
-static constexpr uint8_t SYNC    = 0xA5;
-static constexpr uint8_t MSG_IMU = 0x01;
+static constexpr uint8_t SYNC       = 0xA5;
+static constexpr uint8_t MSG_IMU    = 0x01;
+static constexpr uint8_t MSG_WHEELS = 0x02;
 
 static uint16_t crc16CcittFalse(const uint8_t* data, size_t len) {
     uint16_t crc = 0xFFFF;
@@ -53,11 +54,12 @@ int main(int argc, char** argv) {
     timeouts.ReadTotalTimeoutConstant = 50;
     timeouts.ReadTotalTimeoutMultiplier = 10;
     SetCommTimeouts(hSerial, &timeouts);
-    PurgeComm(hSerial, PURGE_RXCLEAR | PURGE_TXCLEAR); 
+    PurgeComm(hSerial, PURGE_RXCLEAR | PURGE_TXCLEAR);
 
     std::vector<uint8_t> buf;
     uint8_t chunk[256];
-    int lastSeq = -1;
+    int lastImuSeq    = -1;  // separate seq counters per message type, per the protocol spec
+    int lastWheelsSeq = -1;
 
     for (;;) {
         DWORD bytesRead = 0;
@@ -104,14 +106,33 @@ int main(int argc, char** argv) {
                 memcpy(&az,  payload + 29, 4);
 
                 char gap[32] = "";
-                if (lastSeq >= 0) {
-                    int diff = (seq - lastSeq) & 0xFF;
+                if (lastImuSeq >= 0) {
+                    int diff = (seq - lastImuSeq) & 0xFF;
                     if (diff != 1) snprintf(gap, sizeof(gap), "  [lost %d]", diff - 1);
                 }
-                lastSeq = seq;
+                lastImuSeq = seq;
 
-                printf("seq=%3u t=%8u ms yaw=%+.3f gyro=(%+.3f,%+.3f,%+.3f) accel=(%+.2f,%+.2f,%+.2f)%s\n",
+                printf("IMU    seq=%3u t=%8u ms yaw=%+.3f gyro=(%+.3f,%+.3f,%+.3f) accel=(%+.2f,%+.2f,%+.2f)%s\n",
                        seq, ts, yaw, gx, gy, gz, ax, ay, az, gap);
+            } else if (msgType == MSG_WHEELS) {
+                uint8_t seq = payload[0];
+                uint32_t ts;
+                int32_t lf, lr, rf, rr;
+                memcpy(&ts, payload + 1,  4);
+                memcpy(&lf, payload + 5,  4);
+                memcpy(&lr, payload + 9,  4);
+                memcpy(&rf, payload + 13, 4);
+                memcpy(&rr, payload + 17, 4);
+
+                char gap[32] = "";
+                if (lastWheelsSeq >= 0) {
+                    int diff = (seq - lastWheelsSeq) & 0xFF;
+                    if (diff != 1) snprintf(gap, sizeof(gap), "  [lost %d]", diff - 1);
+                }
+                lastWheelsSeq = seq;
+
+                printf("WHEELS seq=%3u t=%8u ms  LF=%+8d LR=%+8d RF=%+8d RR=%+8d%s\n",
+                       seq, ts, lf, lr, rf, rr, gap);
             }
 
             buf.erase(buf.begin(), buf.begin() + frameLen);  // consume the whole frame
