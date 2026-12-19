@@ -8,6 +8,7 @@ void     WheelSensor_Init();
 void    WheelSensor_SetDirection(Wheel w, int8_t dir);
 float    WheelSensor_GetRpm(Wheel w);
 int32_t WheelSensor_GetCount(Wheel w);
+float WheelSensor_GetCountsPerSec(Wheel w);
 
 struct WheelSnapshot {
     int32_t  count[NUM_WHEELS];

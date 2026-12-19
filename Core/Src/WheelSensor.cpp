@@ -98,6 +98,25 @@ float WheelSensor_GetRpm(Wheel w)
     return (1.0f / periodSec) * 60.0f / SLOTS_PER_REV;
 }
 
+float WheelSensor_GetCountsPerSec(Wheel w)
+{
+    taskENTER_CRITICAL();
+    uint32_t period    = sensors[w].periodTicks;
+    uint32_t lastMs     = sensors[w].lastEdgeMs;
+    bool     have       = sensors[w].havePrev;
+    int8_t   direction  = sensors[w].direction;
+    taskEXIT_CRITICAL();
+
+    uint32_t sinceMs = HAL_GetTick() - lastMs;
+    if (!have || period == 0 || sinceMs > STOP_TIMEOUT_MS) return 0.0f;
+
+    float periodSec = (float)period / TICK_HZ;
+    float sinceSec  = sinceMs / 1000.0f;
+    if (sinceSec > periodSec) periodSec = sinceSec;   // same decay as GetRpm
+
+    return direction * (1.0f / periodSec);
+}
+
 WheelSnapshot WheelSensor_GetSnapshot()
 {
     WheelSnapshot snap;
